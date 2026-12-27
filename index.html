@@ -1,0 +1,102 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bhavyaraj OX Arena</title>
+<style>
+:root{--x:#35e0ff;--o:#ff4f9a;--fg:#fff;--card:#ffffff14;--cell:linear-gradient(145deg,#2b3566,#171d42);--edge:#0a0e27}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100vh;font:600 15px system-ui,sans-serif;color:var(--fg);background:var(--bg);transition:background .4s}
+body.light{--fg:#14183a;--card:#ffffffb3;--x:#0077b6;--o:#c9185b}
+main{max-width:460px;margin:auto;padding:14px;position:relative;z-index:1;text-align:center}
+h1{font:italic 900 32px Impact,system-ui;margin:6px 0 10px;text-shadow:0 3px 0 var(--edge),0 0 20px var(--x);color:#fff}
+.row{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}.row>*{flex:1;min-width:90px}
+select,button,.box{font:inherit;color:var(--fg);background:var(--card);border:1px solid #8886;border-radius:12px;padding:10px 6px}
+option{color:#000}button{cursor:pointer}button:active{transform:scale(.96)}
+label{font-size:11px;text-align:left}label select{display:block;width:100%;margin-top:3px}
+.box b{display:block;font-size:26px}.box.turn{box-shadow:0 0 18px var(--x);border-color:var(--x)}.box.turn.o{box-shadow:0 0 18px var(--o);border-color:var(--o)}
+#status{font-size:18px;min-height:26px;margin:8px}
+#stage{perspective:800px;margin:6px 0 20px}
+#board{position:relative;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:10px;aspect-ratio:1;max-width:min(100%,66vh);margin:auto;transform:rotateX(14deg);transform-style:preserve-3d}
+.cell{padding:14%;border:0;border-radius:18px;background:var(--cell);box-shadow:0 8px 0 var(--edge),0 12px 20px #0007,inset 0 1px 0 #fff4;min-width:0;min-height:0}
+.cell:active{transform:translateY(5px)}.cell svg,#line{width:100%;height:100%;overflow:visible;display:block}
+.cell svg{filter:drop-shadow(0 0 7px currentColor)}
+path,circle{fill:none;stroke:currentColor;stroke-width:13;stroke-linecap:round;stroke-dasharray:1;animation:draw .35s ease-out backwards}
+.sharp *{stroke-linecap:butt;stroke-width:21}.thin *{stroke-width:5}
+@keyframes draw{from{stroke-dashoffset:1}}
+#line{position:absolute;inset:0;pointer-events:none;color:#ffd83d;filter:drop-shadow(0 0 10px #ffd83d);transform:translateZ(2px)}
+#line path{stroke-width:2.6;animation-duration:.6s}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:5}
+ul{list-style:none;padding:0;margin:6px 0;max-height:150px;overflow:auto;text-align:left;font-weight:400}li{padding:4px;border-bottom:1px solid #8884}
+</style></head><body><canvas id="fx"></canvas><main>
+<h1>BHAVYARAJ OX ARENA</h1>
+<div class="row"><label>Mode<select id="mode"><option value="ai">Player vs Computer</option><option value="pvp">Player vs Player</option></select></label>
+<label>Difficulty<select id="level"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+<label>Match<select id="series"><option value="1">Single game</option><option value="2">Best of 3</option><option value="3">Best of 5</option></select></label></div>
+<div class="row"><div class="box" id="bx"></div><div class="box">Draws<b id="dr">0</b></div><div class="box o" id="bo"></div></div>
+<div id="status" aria-live="polite"></div>
+<div id="stage"><div id="board"></div></div>
+<div class="row"><button id="restart">Restart game</button><button id="newm">New match</button><button id="sound"></button><button id="light"></button></div>
+<div class="row"><label>Board theme<select id="theme"></select></label><label>X and O design<select id="design"><option value="neon">Neon</option><option value="sharp">Block</option><option value="thin">Slim</option></select></label><label>Background<select id="bg"></select></label></div>
+<div class="box"><div id="stats"></div><ul id="hist"></ul><button id="reset">Reset scores and history</button></div>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const THEMES={Midnight:['#2b3566','#171d42','#0a0e27'],Wood:['#a8713f','#76492a','#3d2413'],Emerald:['#1f8a70','#0f5545','#062b22'],Candy:['#8e4bb5','#5a2a86','#2f1248']};
+const BGS={Galaxy:['#3a2a78','#0b0e24'],Sunset:['#a83264','#2a1033'],Ocean:['#0f6f8f','#041c2e'],Forest:['#2e6b3f','#08200f']};
+const LIGHT={Galaxy:'#e4ddff',Sunset:'#ffe0e8',Ocean:'#d5f2ff',Forest:'#dcf5df'};
+const LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const fresh=()=>({ai:{X:0,O:0,D:0},pvp:{X:0,O:0,D:0},hist:[],matches:0,streak:0,best:0,who:''});
+let S={mode:'ai',level:'medium',series:'1',theme:'Midnight',design:'neon',bg:'Galaxy',light:false,sound:true,data:fresh()};
+try{const s=JSON.parse(localStorage.getItem('oxarena'));if(s&&s.data)S=Object.assign(S,s)}catch(e){}
+const save=()=>{try{localStorage.setItem('oxarena',JSON.stringify(S))}catch(e){}};
+let b,turn,over,timer,round={X:0,O:0},starter='X',matchOver=false,ac;
+function tone(f,d=.1,delay=0){if(!S.sound)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+delay;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
+const name=p=>S.mode=='ai'?(p=='X'?'You':'Computer'):'Player '+p;
+const winner=c=>{for(const l of LINES){const[a,x,y]=l;if(c[a]&&c[a]==c[x]&&c[a]==c[y])return{p:c[a],l}}return c.every(Boolean)?{p:'D'}:null};
+// minimax: score from the view of the player about to move
+function score(c,p){const w=winner(c);if(w)return w.p=='D'?0:-(1+c.filter(v=>!v).length);let best=-99;for(let i=0;i<9;i++)if(!c[i]){c[i]=p;best=Math.max(best,-score(c,p=='X'?'O':'X'));c[i]=''}return best}
+const pick=a=>a[Math.random()*a.length|0];
+function aiMove(c,p,level){const free=[...Array(9).keys()].filter(i=>!c[i]),q=p=='X'?'O':'X';
+if(level=='easy')return pick(free);
+if(level=='medium'){for(const who of[p,q])for(const i of free){c[i]=who;const w=winner(c);c[i]='';if(w&&w.p==who)return i}if(Math.random()<.5)return pick(free)}
+const scored=free.map(i=>{c[i]=p;const s=-score(c,q);c[i]='';return[i,s]}),top=Math.max(...scored.map(a=>a[1]));return pick(scored.filter(a=>a[1]==top))[0]}
+const mark=p=>`<svg viewBox="0 0 100 100" class="${S.design}" style="color:var(--${p.toLowerCase()})">${p=='X'?'<path pathLength="1" d="M15 15L85 85"/><path pathLength="1" d="M85 15L15 85"/>':'<circle pathLength="1" cx="50" cy="50" r="37"/>'}</svg>`;
+function newRound(){clearTimeout(timer);b=Array(9).fill('');over=false;turn=starter;confetti=[];
+$('board').innerHTML=b.map((_,i)=>`<button class="cell" data-i="${i}" aria-label="Square ${i+1}"></button>`).join('')+'<svg id="line" viewBox="0 0 100 100"></svg>';
+ui();next()}
+function newMatch(){round={X:0,O:0};starter='X';matchOver=false;newRound()}
+function next(){if(!over&&S.mode=='ai'&&turn=='O')timer=setTimeout(()=>place(aiMove(b,'O',S.level)),450)}
+function place(i){if(over||b[i])return;b[i]=turn;const cell=$('board').children[i];cell.innerHTML=mark(turn);tone(turn=='X'?520:390);
+const w=winner(b);if(w)return end(w);turn=turn=='X'?'O':'X';ui();next()}
+function end(w){over=true;const D=S.data;D[S.mode][w.p]++;let text;
+if(w.p=='D'){text='Draw game';tone(220,.3)}else{round[w.p]++;text=name(w.p)+(name(w.p)=='You'?' win':' wins');
+const a=w.l[0],z=w.l[2],pt=i=>[i%3*35+15,(i/3|0)*35+15];$('line').innerHTML=`<path pathLength="1" d="M${pt(a)}L${pt(z)}"/>`;
+[523,659,784,1047].forEach((f,i)=>tone(f,.2,i*.12));if(S.mode=='pvp'||w.p=='X')party(70)}
+const need=+S.series;if(need==1||round.X==need||round.O==need){matchOver=true;D.matches++;if(need>1&&w.p!='D'){text=name(w.p)+(name(w.p)=='You'?' take':' takes')+' the match';if(S.mode=='pvp'||w.p=='X')party(200)}}
+if(S.mode=='ai'){D.streak=w.p=='X'?D.streak+1:0;D.best=Math.max(D.best,D.streak)}
+D.hist.unshift(`${S.mode=='ai'?'Computer, '+S.level:'2 players'}: ${w.p=='D'?'draw':name(w.p)+' won'}`);D.hist=D.hist.slice(0,30);
+starter=starter=='X'?'O':'X';save();ui(text)}
+function ui(result){const d=S.data[S.mode],total=d.X+d.O+d.D,need=+S.series,pct=n=>total?Math.round(n/total*100):0;
+for(const[id,p]of[['bx','X'],['bo','O']]){$(id).innerHTML=`${name(p)} (${p})<b>${d[p]}</b>${need>1?`Match: ${round[p]} of ${need}`:''}`;$(id).classList.toggle('turn',!over&&turn==p)}
+$('dr').textContent=d.D;$('status').textContent=over?result||$('status').textContent:S.mode=='ai'?(turn=='X'?'Your turn':'Computer is thinking'):`Player ${turn}'s turn`;
+$('restart').textContent=over&&!matchOver?'Next round':'Restart game';
+$('stats').textContent=`Games ${total}, matches ${S.data.matches}. X wins ${pct(d.X)}%, O wins ${pct(d.O)}%, draws ${pct(d.D)}%. Best winning streak against computer: ${S.data.best}`;
+$('hist').innerHTML=S.data.hist.map(h=>`<li>${h}</li>`).join('')||'<li>Finish a game to start your history.</li>'}
+function style(){const t=THEMES[S.theme]||THEMES.Midnight,g=BGS[S.bg]||BGS.Galaxy,r=document.body.style;
+r.setProperty('--cell',S.light?'linear-gradient(145deg,#fff,#dfe3f5)':`linear-gradient(145deg,${t[0]},${t[1]})`);r.setProperty('--edge',S.light?t[0]:t[2]);
+r.setProperty('--bg',S.light?`radial-gradient(circle at 50% 0,#fff,${LIGHT[S.bg]}) fixed`:`radial-gradient(circle at 50% 0,${g[0]},${g[1]}) fixed`);
+document.body.classList.toggle('light',S.light);$('sound').textContent=S.sound?'Sound on':'Sound off';$('light').textContent=S.light?'Light mode':'Dark mode'}
+// confetti
+let confetti=[];const cv=$('fx'),cx=cv.getContext('2d');
+function party(n){cv.width=innerWidth;cv.height=innerHeight;for(let i=0;i<n;i++)confetti.push({x:Math.random()*cv.width,y:-Math.random()*cv.height/2,v:2+Math.random()*4,s:Math.random()*2-1,c:`hsl(${Math.random()*360},90%,60%)`})}
+(function loop(){cx.clearRect(0,0,cv.width,cv.height);confetti=confetti.filter(p=>p.y<cv.height);for(const p of confetti){p.y+=p.v;p.x+=p.s;cx.fillStyle=p.c;cx.fillRect(p.x,p.y,7,11)}requestAnimationFrame(loop)})();
+// controls
+for(const k in THEMES)$('theme').add(new Option(k,k));for(const k in BGS)$('bg').add(new Option(k,k));
+for(const k of['mode','level','series','theme','design','bg']){$(k).value=S[k];$(k).onchange=()=>{S[k]=$(k).value;save();tone(600,.05);style();
+if(k=='mode'||k=='level'||k=='series')newMatch();else if(k=='design')b.forEach((p,i)=>{if(p)$('board').children[i].innerHTML=mark(p)})}}
+$('board').onclick=e=>{const c=e.target.closest('.cell');if(c&&!(S.mode=='ai'&&turn=='O'))place(+c.dataset.i)};
+$('restart').onclick=()=>{tone(600,.05);matchOver?newMatch():newRound()};
+$('newm').onclick=()=>{tone(600,.05);newMatch()};
+$('sound').onclick=()=>{S.sound=!S.sound;save();style();tone(700)};
+$('light').onclick=()=>{S.light=!S.light;save();style();tone(600,.05)};
+let armed;$('reset').onclick=()=>{const r=$('reset');if(!armed){armed=setTimeout(()=>{armed=0;r.textContent='Reset scores and history'},3000);r.textContent='Tap again to erase everything';return}
+clearTimeout(armed);armed=0;r.textContent='Reset scores and history';S.data=fresh();save();newMatch()};
+style();newMatch();
+</script></body></html>
